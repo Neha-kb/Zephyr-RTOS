@@ -1,20 +1,48 @@
-#include <stdio.h>
 #include <zephyr/kernel.h>
 
-/**
- * @brief Print time every second.
- */
-void print_time()
-{
-	static int time_sec = 0;
-	printf("T = %ds:\n", time_sec);
-	time_sec++;
-}
-K_TIMER_DEFINE(time_keeper, print_time, NULL);
+#include "acceptance_test.h"
+#include "display.h"
+
+K_THREAD_STACK_ARRAY_DEFINE(task_stacks, CONFIG_NUM_TASKS, STACKSIZE);
+
+TASK_SETUP(1);
+TASK_SETUP(2);
+TASK_SETUP(3);
+
+struct task_params *task_set[] = {
+	&task1_params,
+	&task2_params,
+	&task3_params,
+};
+
+struct k_thread task_threads[CONFIG_NUM_TASKS];
 
 int main()
 {
-	k_timer_start(&time_keeper, K_NO_WAIT, K_MSEC(1000));
+	AcceptanceTestResult default_result = {false, {0, 0, 0}};
+	AcceptanceTestResult results[] = {default_result, default_result, default_result};
+
+	// check acceptance test and store decision in results array
+	for (unsigned int i = 0; i < CONFIG_NUM_TASKS; i++) {
+		acceptance_test(task_set, i, results);
+		if (!results[i].accepted) {
+			continue;
+		}
+
+		// if accepted, create the task
+		k_thread_create(&task_threads[i], task_stacks[i], STACKSIZE, task_implementation,
+				task_set[i], &results[i].info, NULL, task_set[i]->priority, 0,
+				K_NO_WAIT);
+	}
+
+	start_time_keeper();
+
+	while (1) {
+		for (unsigned int i = 0; i < CONFIG_NUM_TASKS; i++) {
+			ssd1306_print_task_info(task_set[i], &results[i].info);
+			k_sleep(K_MSEC(1000));
+		}
+	}
 
 	return 0;
 }

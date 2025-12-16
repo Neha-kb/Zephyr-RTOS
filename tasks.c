@@ -1,52 +1,67 @@
-#include "tasks.h"
 #include <assert.h>
 #include <stdio.h>
 
+#include "display.h"
+#include "tasks.h"
+
 /**
- * @brief TODO: Let LED blink for (roughly) delay_ms.
+ * @brief Let LED blink for (roughly) delay_ms.
  *
- * @param led	    LED device.
- * @param delay_ms  Delay in milliseconds. Must be a multiple of
- *		    BLINK_PERIOD_MS.
+ * @param params    Task parameters
+ * @param info	    Task info of acceptance tests
  */
-void useless_load(int task_id, const struct gpio_dt_spec *led, int32_t delay_ms)
+void useless_load(struct task_params *params, struct task_info *info)
 {
-	assert(delay_ms % BLINK_PERIOD_MS == 0 && BLINK_PERIOD_MS % 2 == 0);
+	assert(params->execution_time_ms % BLINK_PERIOD_MS == 0 && BLINK_PERIOD_MS % 2 == 0);
 
 	// Let LED blink for (roughly) delay_ms
-	for (int32_t d = 0; d < delay_ms; d += BLINK_PERIOD_MS) {
-		printf(" Task %d\n", task_id);
-
-		/** Modify this method so that *led* is blinking while this loop is
-		 * executed. Afterwards, the LED should be in the OFF state. */
-		gpio_pin_set_dt(led, 1);
-		k_busy_wait(BLINK_PERIOD_MS * 500);
-		gpio_pin_set_dt(led, 0);
-		k_busy_wait(BLINK_PERIOD_MS * 500);
+	for (int32_t d = 0; d < params->execution_time_ms; d += BLINK_PERIOD_MS) {
+		printf(" Task %d\n", params->task_id);
+		gpio_pin_set_dt(params->led, 1);
+		k_busy_wait(BLINK_PERIOD_MS * 1000 / 2);
+		gpio_pin_set_dt(params->led, 0);
+		k_busy_wait(BLINK_PERIOD_MS * 1000 / 2);
 	}
-	gpio_pin_set_dt(led, 0);
 }
 
 /**
- * @brief TODO: Implementation of the chatterbox task
+ * @brief Dummy task implementation that toggles LED
  */
-void chatterbox_task(struct task_params *params)
-{	
-	const struct gpio_dt_spec *led = params->led;
-	gpio_pin_configure_dt(led, GPIO_OUTPUT_ACTIVE);
-	// Initialize LED to OFF state
-	gpio_pin_set_dt(led, 0);
-	k_timer_start(params->timer, K_MSEC(params->period_ms), K_MSEC(params->period_ms));
-	
-	while (1) {
-		// Execute the task
-		useless_load(params->task_id, params->led, params->execution_time_ms);
+void task_implementation(void *p0, void *p1, void *p2)
+{
+	struct task_params *params = (struct task_params *)p0;
+	struct task_info *info = (struct task_info *)p1;
+
+	if (!gpio_is_ready_dt(params->led)) {
+		return;
+	}
+	int ret = gpio_pin_configure_dt(params->led, GPIO_OUTPUT_ACTIVE);
+	if (ret < 0) {
+		return;
+	}
+
+	k_timer_start(params->timer, K_NO_WAIT, K_MSEC(params->period_ms));
+	while (true) {
 		k_timer_status_sync(params->timer);
+		useless_load(params, info);
 	}
 }
 
+/**
+ * @brief Prints current time in seconds
+ */
+void print_time()
+{
+	static int time_sec = 0;
+	printf("T = %ds:\n", time_sec);
+	time_sec++;
+}
+K_TIMER_DEFINE(time_keeper, print_time, NULL);
 
-/** Task Initialization macros — will hook these tasks properly */
-INITIALIZE_TASK(1);
-INITIALIZE_TASK(2);
-INITIALIZE_TASK(3);
+/**
+ * @brief Initializes periodic timer interrupt to print time in seconds
+ */
+void start_time_keeper(void)
+{
+	k_timer_start(&time_keeper, K_NO_WAIT, K_MSEC(1000));
+}
